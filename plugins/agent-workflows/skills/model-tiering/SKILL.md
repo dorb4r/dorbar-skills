@@ -32,13 +32,14 @@ Fits long, multi-step work on a subscription or the Anthropic API, where the ses
 Skip it, and say why, when:
 - **The work is short.** A quick fix has no big calls; the advisor adds cost and nothing else.
 - **The session must run on the top tier** (for example Fable). The advisor has to rank at or above the session model, so a lower advisor is not attached. Either keep the top model with no advisor, or drop the session a tier.
-- **The provider is Amazon Bedrock, Google Cloud's Agent Platform or Microsoft Foundry**, or `DISABLE_TELEMETRY` is set: the advisor is unavailable.
+- **The provider is Amazon Bedrock, Google Cloud's Agent Platform or Microsoft Foundry**: the advisor is unavailable.
+- **`DISABLE_TELEMETRY` is set** on a subscription or the Anthropic API: the advisor depends on a fetched feature flag that the variable blocks. Claude Platform on AWS and Claude Models on Google Cloud are not affected.
 - **Sessions run very long without compaction.** Every consult re-reads the full transcript at the advisor's rate, uncached. Three consults on a huge transcript can cost more than they save.
 
 ## Procedure
 
 ### 1. Record the starting point
-Read `~/.claude/settings.json`, `.claude/settings.json` and `.claude/settings.local.json` for `model`, `advisorModel` and `availableModels`; check the environment for `ANTHROPIC_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL`, `DISABLE_TELEMETRY` and `CLAUDE_CODE_DISABLE_ADVISOR_TOOL`; list `.claude/agents/` and `~/.claude/agents/`; run `claude --version`.
+Read `~/.claude/settings.json`, `.claude/settings.json` and `.claude/settings.local.json` for `model`, `advisorModel` and `availableModels`; check the environment for `ANTHROPIC_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` (with it set, the explorers' `model: haiku` is ignored), `DISABLE_TELEMETRY` and `CLAUDE_CODE_DISABLE_ADVISOR_TOOL`; list `.claude/agents/` and `~/.claude/agents/`; run `claude --version` and compare it with the version floors in [reference.md](reference.md#version-floors).
 **Done when** the owner has seen the current session model, advisor, sub-agent models and any blocker from the list above, in one short table.
 
 ### 2. Choose the pairing
@@ -64,7 +65,7 @@ The model decides when to consult; the three moments are a tendency, not a guara
 - **Plain repo:** the full section goes in the entry file (`AGENTS.md`, or `CLAUDE.md` when that is the entry file).
 - **Layered-context workspace:** follow [In a layered-context workspace](#in-a-layered-context-workspace) below.
 
-**Done when** each moment is written in exactly one always-loaded or stage-loaded file, and the context guards still exit 0 where the repo has them.
+**Done when** every moment and the delegation line are written down, no two files that load together repeat one, and the context guards still exit 0 where the repo has them.
 
 ### 6. Prove it in a fresh session
 Start a new session in the repo and check, in order:
@@ -83,7 +84,7 @@ Compare `/usage` before and after. Too many consults: narrow the rule ("only for
 ## In a layered-context workspace
 A repo laid out with the **layered-context** skill (an `AGENTS.md` entry file, a `CONTEXT.md` router, stage contracts, `references/`, `runs/`) already separates the big calls into stages. Tiering follows that layout:
 
-- **Where the rule lives.** *Minimal* shape (no `stages/`): the three-line version goes under `## Rules` in `AGENTS.md`. *Pipeline* shape: nothing goes in `AGENTS.md`; each moment is one line in the contract that owns it. "Before a plan locks" goes in the plan stage, "before reporting done" in the delivery stage, and "same failure twice" in the stage whose Check may be retried (with **bounded-loop**, on the second failed attempt). The moment then loads only where it applies.
+- **Where the rule lives.** *Minimal* shape (no `stages/`): the three-line version goes under `## Rules` in `AGENTS.md`. *Pipeline* shape: no consult moment goes in `AGENTS.md`; each moment is one line in the contract that owns it, and `AGENTS.md` keeps only the two lines that apply in every stage (advice against a context file, and exploration going to `scout` and `docs`). Without the second, the session can pick the built-in Explore agent, which runs on the session's model. "Before a plan locks" goes in the plan stage, "before reporting done" in the delivery stage, and "same failure twice" in each stage whose Check may be retried (with **bounded-loop**, on the second failed attempt). The moment then loads only where it applies.
 - **The advisor is never a stage's Check.** It writes no `NN_check.md`, its timing is the model's choice, and an unsupported pairing drops it without a word. It informs the work before the Check; the Check stays a command, a reviewer sub-agent or a person.
 - **Advice is not a belief.** Guidance exists only in the transcript. When it contradicts a context file, the disagreement rule applies: quote both and stop. Advice that should outlast the run is folded into `references/decisions.md` at delivery, in belief format, with provenance naming the run.
 - **Small loads keep consults cheap.** Each consult re-reads the transcript, so a step that stays inside its load budget and starts in a fresh session per stage (carried by **session-handoff**) is what keeps the advisor affordable. A consult late in a long session is the first thing to cut.

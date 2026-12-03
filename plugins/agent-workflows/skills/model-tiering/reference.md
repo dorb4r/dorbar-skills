@@ -10,7 +10,26 @@ Facts from `https://code.claude.com/docs/en/advisor`, `/sub-agents` and `/settin
 | `claude --advisor opus` | one session; not listed in `claude --help` |
 | `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` | off everywhere; settings and flag are ignored |
 
-Values: the aliases `fable`, `opus`, `sonnet`, or a full model ID. Needs v2.1.260 or later; Haiku 5.5 as session model or advisor needs v2.1.293 or later.
+Values: the aliases `fable`, `opus`, `sonnet`, or a full model ID.
+
+`--advisor` is absent from `claude --help` (docs, and confirmed on 2.1.335).
+
+## Version floors
+The docs give no single minimum version, only these:
+
+| Needs | Claude Code |
+|---|---|
+| `/advisor` in `-p` mode, the Agent SDK, the desktop app, Remote Control | v2.1.260 |
+| Claude Platform on AWS, Claude Models on Google Cloud | v2.1.300 |
+| Haiku 5.5 as session model or advisor | v2.1.293 |
+| Sonnet 5.5 advising Opus 4.7 or 4.8 | v2.1.287 |
+| Fable 5.1 | v2.1.257 |
+| Fable 5.2 | v2.1.321 |
+
+## Availability
+- Anthropic API, Claude Platform on AWS, Claude Models on Google Cloud: available. Amazon Bedrock, Google Cloud's Agent Platform, Microsoft Foundry: not available.
+- An LLM gateway works only when it forwards the request intact to the Anthropic API.
+- Outside Claude Platform on AWS and Claude Models on Google Cloud, the advisor needs a feature flag fetched from Anthropic; `DISABLE_TELEMETRY` blocks the fetch, so the advisor is missing.
 
 ## Pairing
 The advisor must rank at or above the model that calls it. Rows that matter for this skill (the docs page has the full table):
