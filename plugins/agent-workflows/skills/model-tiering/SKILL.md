@@ -60,8 +60,11 @@ Why not rely on the built-in Explore agent: it runs on the session's model, so i
 **Done when** `/agents` lists both, each on Haiku, neither with a write-capable tool.
 
 ### 5. Add the consult rule
-The model decides when to consult; the three moments are a tendency, not a guarantee. Put the rule from [templates/advisor-rule.md](templates/advisor-rule.md) in the project's entry file (`AGENTS.md`, or `CLAUDE.md` when that is the entry file) so the timing is written down. One copy, in one file. In a layered-context workspace it counts against the entry file's budget.
-**Done when** the rule appears exactly once in the always-loaded context.
+The model decides when to consult; the three moments are a tendency, not a guarantee. Writing them down makes the timing more reliable. [templates/advisor-rule.md](templates/advisor-rule.md) holds two versions:
+- **Plain repo:** the full section goes in the entry file (`AGENTS.md`, or `CLAUDE.md` when that is the entry file).
+- **Layered-context workspace:** follow [In a layered-context workspace](#in-a-layered-context-workspace) below.
+
+**Done when** each moment is written in exactly one always-loaded or stage-loaded file, and the context guards still exit 0 where the repo has them.
 
 ### 6. Prove it in a fresh session
 Start a new session in the repo and check, in order:
@@ -69,12 +72,23 @@ Start a new session in the repo and check, in order:
 2. Ask for a small plan on a real task. The transcript shows an `Advising` line, then `Reviewed`. `Advisor unavailable (<code>)` or `declined` is a fail to report, not to retry around.
 3. Ask where something is implemented. The work goes to `scout`, and the session receives a conclusion with `path:line` references.
 4. `/usage` shows advisor usage for the session.
+5. In a layered-context workspace, rerun its **walk test** with the fresh agent on the new session model. Routing that was clear enough for a stronger model can be too vague for this one; a wrong answer or a wandering read is fixed in the routing file, not by raising the model.
 
-**Done when** all four hold. Report each as pass or fail with what was seen; never report the setup working from the settings file alone.
+**Done when** every check that applies holds. Report each as pass or fail with what was seen; never report the setup working from the settings file alone.
 
 ### 7. Review after a week of real use
 Compare `/usage` before and after. Too many consults: narrow the rule ("only for plans touching more than one module"). Advice arriving too late: add a moment ("before any schema change"). Explorers returning thin answers: raise only that agent to `sonnet`. Remove the setup if it did not save anything.
 **Done when** the owner has decided keep, tune or remove, and the entry-file rule matches the decision.
+
+## In a layered-context workspace
+A repo laid out with the **layered-context** skill (an `AGENTS.md` entry file, a `CONTEXT.md` router, stage contracts, `references/`, `runs/`) already separates the big calls into stages. Tiering follows that layout:
+
+- **Where the rule lives.** *Minimal* shape (no `stages/`): the three-line version goes under `## Rules` in `AGENTS.md`. *Pipeline* shape: nothing goes in `AGENTS.md`; each moment is one line in the contract that owns it. "Before a plan locks" goes in the plan stage, "before reporting done" in the delivery stage, and "same failure twice" in the stage whose Check may be retried (with **bounded-loop**, on the second failed attempt). The moment then loads only where it applies.
+- **The advisor is never a stage's Check.** It writes no `NN_check.md`, its timing is the model's choice, and an unsupported pairing drops it without a word. It informs the work before the Check; the Check stays a command, a reviewer sub-agent or a person.
+- **Advice is not a belief.** Guidance exists only in the transcript. When it contradicts a context file, the disagreement rule applies: quote both and stop. Advice that should outlast the run is folded into `references/decisions.md` at delivery, in belief format, with provenance naming the run.
+- **Small loads keep consults cheap.** Each consult re-reads the transcript, so a step that stays inside its load budget and starts in a fresh session per stage (carried by **session-handoff**) is what keeps the advisor affordable. A consult late in a long session is the first thing to cut.
+- **Explorer files are unbudgeted context.** The context guards do not measure `.claude/agents/*.md`. Keep each body a few lines that point at the router and `map/`; a fact about the repo has its home in `references/`, not in an agent file.
+- **After a tier change, check the pruning.** **context-hygiene** removes instructions the current model follows unprompted. Those were judged against the old session model; when the walk test in step 6 fails on the new one, restore the missing line.
 
 ## The fourth tier: no model at all
 Some forks need no thinker: which pile, retry or stop, pass or fail. Those belong in code. A repeated pick-one, yes/no or rating becomes a decision file with **decision-gates**; a retry budget becomes a stop rule with **bounded-loop**. Do that before buying or wiring any routing product.
