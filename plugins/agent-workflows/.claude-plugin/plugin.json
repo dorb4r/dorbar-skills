@@ -1,6 +1,6 @@
 {
   "name": "agent-workflows",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Agent workflow patterns from ICM practice: decide what to automate (workflow-audit), turn chat corrections into a skill (corrections-to-skill), retry a check under a written stop rule (bounded-loop), route repeated judgement calls by confidence (decision-gates), fan work out to parallel sub-agents and merge it without conflicting facts (parallel-branches), and tier Claude Code models so the top model only advises on the big calls (model-tiering).",
   "author": {
     "name": "Dor Bar",
