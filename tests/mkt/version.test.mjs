@@ -1,7 +1,7 @@
 // Tests for `mkt version --merged` (CI bumps after merge) and `mkt version --check-unbumped` (PR guard).
 // Each test builds a throwaway marketplace repo with its own copy of tools/mkt.mjs (mkt finds its
 // repo root from its own path) and runs it the way CI does.
-// Run: node --test tests/mkt/
+// Run: node --test tests/mkt/version.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, rmSync } from "node:fs";

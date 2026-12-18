@@ -35,4 +35,4 @@ jobs:
       - name: manifests agree (plugin.json, marketplace.json, pyproject)
         run: node tools/mkt.mjs validate
       - name: mkt tests
-        run: node --test tests/mkt/
+        run: node --test tests/mkt/version.test.mjs

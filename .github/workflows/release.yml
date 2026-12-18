@@ -74,6 +74,5 @@ jobs:
           done
           echo "::error::could not push the release commit to main"
           exit 1
-      - name: tag new versions
-        if: steps.release.outputs.released == 'true'
+      - name: tag new versions   # every run: tags only what is untagged, so a re-run heals a failed tag push
         run: node tools/mkt.mjs tag --push

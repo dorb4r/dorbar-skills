@@ -12,7 +12,7 @@
     "new": "node tools/mkt.mjs new",
     "sync": "node tools/mkt.mjs sync",
     "status": "node tools/mkt.mjs status",
-    "version": "node tools/mkt.mjs version",
+    "release-preview": "node tools/mkt.mjs version --merged --dry-run",
     "tag": "node tools/mkt.mjs tag",
     "validate": "node tools/mkt.mjs validate"
   },
