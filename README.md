@@ -40,7 +40,7 @@ the plugin manifests — never edit it by hand; run `mkt sync` (or any command t
 ./bin/mkt status                                                   # versions + whether each is tagged
 ./bin/mkt sync                                                      # rebuild marketplace.json
 ./bin/mkt lint-title ["<title>"]                                    # check a PR title is a semantic commit
-./bin/mkt version --title "<PR title>" [--base <ref>] [--check]     # set versions from the PR title
+./bin/mkt version --merged --dry-run                               # preview what CI will release after merge
 ./bin/mkt tag [--push]                                             # tag untagged versions (CI does it on main)
 ./bin/mkt validate                                                 # check manifests + claude plugin validate
 ./bin/mkt install-hooks                                            # commit-msg conventional-commit lint
@@ -68,15 +68,22 @@ so the title must be a [Conventional Commit](https://www.conventionalcommits.org
 | `<type>!:` (breaking)   | major |
 | `docs:` `chore:` `style:` `test:` `ci:` `build:` | patch if a plugin's files changed, else none |
 
-`./bin/mkt version --title "<PR title>"` writes the bumps into the PR: each changed plugin's
-`plugin.json`, pyproject and `CHANGELOG.md`, and the marketplace version and root `CHANGELOG.md`
-(the highest level, applied once). It computes from the versions on `main`, so rerunning it is safe.
-`claude plugin update` compares versions only, so no plugin change ships without a bump.
+**PRs never bump versions or edit CHANGELOG release sections: CI does it after merge.** The
+`release` workflow runs on every push to `main` and calls `mkt version --merged`: for each commit
+since the last release (normally just the squash merge), it reads the title and the plugins whose
+files changed, then bumps each changed plugin once at the highest level asked for. It writes the
+plugin's `plugin.json`, pyproject and `CHANGELOG.md`, the marketplace version (the highest level,
+applied once), `marketplace.json` and the root `CHANGELOG.md`. It commits them as
+`chore(release): marketplace v<version> [skip ci]`, pushes to `main` and tags each new version
+`<plugin>-v<version>` and `marketplace-v<version>`. A merge that changes no plugin (docs, CI, tooling)
+releases nothing. `claude plugin update` compares versions only, so no plugin change ships without a bump.
 
 The `plugin versions` workflow runs on every PR (and on title edits): `mkt lint-title`, then
-`mkt version --check`, which fails with the exact command to run when the versions don't match the
-title and the changed files. After merge, the `release` workflow runs `mkt tag --push`, tagging each
-new version `<plugin>-v<version>` and `marketplace-v<version>`.
+`mkt version --check-unbumped`, which fails if the PR changed a version or added a CHANGELOG release
+section itself (CI would bump it again), then `mkt validate` and the `mkt` tests.
+
+The release push needs the repo secret `RELEASE_TOKEN`: a fine-grained PAT of a repo admin with
+Contents read and write. `main`'s ruleset blocks direct pushes, and only the admin role may bypass it.
 
 ## Using this marketplace from another project
 
