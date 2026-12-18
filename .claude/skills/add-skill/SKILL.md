@@ -34,16 +34,14 @@ catalogs **plugins**, and versioning is per-plugin. Follow this exact workflow â
 5. **Sync + validate:** `./bin/mkt sync && ./bin/mkt validate` â€” must pass `claude plugin validate`.
 6. **Branch + commit:** `git switch -c feat/<name>`, then
    `git add -A && git commit -m "feat(<name>): add <skill>"`.
-7. **Version from the PR title:** pick the title now, then run
-   `./bin/mkt version --title "<the PR title>"` and commit what it writes
-   (`chore(<name>): version`). It sets every changed plugin's version, its pyproject and CHANGELOG,
-   and the marketplace version; rerun it whenever the title or the changed plugins change (it is
-   idempotent and drops sections it wrote for a superseded version).
-8. **Push + PR:** `git push -u origin HEAD && gh pr create --title "<the same title>"`. The
-   `plugin versions` check runs `mkt lint-title` and `mkt version --check`; if you edit the title on
-   GitHub, rerun step 7 with the new title and push.
-9. **After merge** the `release` workflow tags each new version `<plugin>-v<version>` (and
-   `marketplace-v<version>`). Nothing to do by hand; `./bin/mkt status` shows any untagged version.
+7. **Don't bump versions:** leave every `version` field and CHANGELOG release section alone. The
+   PR title decides the bump, and CI writes it after merge.
+8. **Push + PR:** `git push -u origin HEAD && gh pr create --title "<semantic title>"`. The
+   `plugin versions` check runs `mkt lint-title` and `mkt version --check-unbumped`, which fails if the
+   PR changed a version itself.
+9. **After merge** the `release` workflow bumps each changed plugin from the PR title, updates its
+   CHANGELOG, `marketplace.json` and the root CHANGELOG, commits `chore(release): ...` to `main`, and
+   tags `<plugin>-v<version>` (and `marketplace-v<version>`). Nothing to do by hand.
 
 ## PR title format
 `<type>(<scope>)!: <summary>`: lowercase type, scope = the plugin name (comma-separate several, or

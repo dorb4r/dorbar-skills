@@ -1,8 +1,11 @@
-# Versions follow the PR title. Merges are squash-only with the PR title as the commit title, so the
-# title is the one commit main records: <type>(<plugin>)!: <summary>
+# Versions follow the PR title, but CI writes them after merge (see release.yml), not the PR.
+# Merges are squash-only with the PR title as the commit title, so the title is the one commit main
+# records: <type>(<plugin>)!: <summary>
 #   fix/perf/refactor/revert -> patch, feat -> minor, ! -> major; any other type -> patch for a
 #   plugin whose files changed (installed copies only update when the version moves).
-# Fix a failure with:  ./bin/mkt version --title "<the PR title>"  and commit the result.
+# This check keeps PRs honest: the title must be semantic, the PR must not bump a version or write
+# a CHANGELOG release section itself (CI would bump it a second time), and the manifests must agree.
+# The job id `versions` is a required status check in the protect-main ruleset: keep the name.
 name: plugin versions
 
 on:
@@ -21,13 +24,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0          # merge base + tags
+          fetch-depth: 0          # merge base
       - uses: actions/setup-node@v4
         with:
           node-version: 20
       - name: PR title is a semantic commit
         run: node tools/mkt.mjs lint-title
-      - name: versions match the title and the changed plugins
-        run: node tools/mkt.mjs version --check --base "origin/${{ github.base_ref }}"
+      - name: the PR bumps no version itself (CI does after merge)
+        run: node tools/mkt.mjs version --check-unbumped --base "origin/${{ github.base_ref }}"
       - name: manifests agree (plugin.json, marketplace.json, pyproject)
         run: node tools/mkt.mjs validate
+      - name: mkt tests
+        run: node --test tests/mkt/
