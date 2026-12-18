@@ -4,10 +4,6 @@ Marketplace-level releases. Each entry lists the plugins bumped in that release.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/).
 Written by CI (`mkt version --merged`) after each merge, from the PR title.
 
-## [0.3.0] - 2026-12-18
-
-- **agent-workflows** 0.3.0 (minor)
-
 ## [0.2.0] - 2026-12-03
 
 - **agent-workflows** 0.2.0 (minor)
