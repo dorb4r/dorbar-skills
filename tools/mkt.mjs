@@ -6,7 +6,8 @@
 //   mkt sync                                                     regenerate marketplace.json from plugin manifests
 //   mkt status                                                   show versions and whether each is tagged
 //   mkt lint-title [<title>]                                     check a PR title is <type>(<scope>)!: <summary>
-//   mkt version [--title "..."] [--base <ref>] [--check]         set plugin + marketplace versions from the PR title and changed files
+//   mkt version --merged [--dry-run]                             after merge (CI, on main): bump plugins changed since the last release
+//   mkt version --check-unbumped [--base <ref>]                  PR check: the PR set no version or CHANGELOG section itself
 //   mkt tag [--push]                                             tag every untagged current version (CI runs it on main)
 //   mkt validate                                                 validate manifests + run `claude plugin validate`
 //   mkt install-hooks                                            install the commit-msg hook (conventional-commit lint)
@@ -202,16 +203,22 @@ function cmdLintTitle(args) {
   console.log(c.grn(`✓ ${title}`) + c.dim(` (${t.level || "no release level; plugin changes still ship as patch"})`));
 }
 
-// ---------- versions from the PR (mkt version) ----------
+// ---------- versions after merge (mkt version --merged) ----------
+// PRs never touch versions. After a squash merge, CI runs `mkt version --merged` on main: it finds
+// every commit since the last release, reads each commit's title (= the PR title) and the plugins
+// it changed, and bumps each changed plugin once, at the highest level any of those commits asks for.
 function showAt(ref, rel) { return git(["show", `${ref}:${rel}`], { allowFail: true }); }
 function jsonAt(ref, rel) { try { return JSON.parse(showAt(ref, rel) || "null"); } catch { return null; } }
 
+// The release commit CI writes. Its subject starts with this, and carries [skip ci] so a push made
+// with a token that triggers workflows does not start release.yml again.
+const RELEASE_SUBJECT = /^chore\(release\)/;
+
 // A file the version step itself writes counts as changed only when more than its version moved.
-function realChange(rel, mb) {
+function realChange(rel, from, to) {
   if (rel.endsWith("/CHANGELOG.md")) return false;
-  const before = showAt(mb, rel);
-  if (!before || !existsSync(join(ROOT, rel))) return true;
-  const now = readFileSync(join(ROOT, rel), "utf8");
+  const before = showAt(from, rel), now = showAt(to, rel);
+  if (!before || !now) return true;
   if (rel.endsWith(".claude-plugin/plugin.json")) {
     const strip = s => { try { const o = JSON.parse(s); delete o.version; return JSON.stringify(o); } catch { return s; } };
     return strip(before) !== strip(now);
@@ -220,36 +227,49 @@ function realChange(rel, mb) {
   return true;
 }
 
-function versionPlan(flags) {
-  if (!hasGit()) die("version needs a git repository");
-  const title = prTitle(flags);
-  const t = parseTitle(title);
-  if (!t) die(`"${title}"\n${TITLE_HELP}`);
-  const base = typeof flags.base === "string" ? flags.base : "origin/main";
-  const mb = git(["merge-base", base, "HEAD"], { allowFail: true });
-  if (!mb) die(`no merge base with ${base} (fetch it first: git fetch origin main)`);
-  // committed + uncommitted + untracked changes since the merge base
-  const changed = [...new Set([
-    ...git(["diff", "--name-only", mb]).split("\n"),
-    ...git(["ls-files", "--others", "--exclude-standard"]).split("\n"),
-  ].filter(Boolean))];
-  const level = maxLevel(t.level, "patch"); // a plugin's files are what users install: any change ships
-  const plugins = listPlugins().map(p => {
-    const rel = relative(ROOT, p.dir) + "/";
-    const files = changed.filter(f => f.startsWith(rel) && realChange(f, mb));
-    const before = jsonAt(mb, relative(ROOT, p.manifestPath))?.version ?? null;
-    if (before === null) return { p, before, expected: p.manifest.version, files, isNew: true, level: null };
-    return { p, before, files, expected: files.length ? bumpVer(before, level) : before, level: files.length ? level : null };
-  });
-  const touched = plugins.filter(x => x.files.length || x.isNew);
-  const mktBefore = jsonAt(mb, relative(ROOT, MARKETPLACE_PATH))?.version ?? readJSON(MARKETPLACE_PATH).version;
-  const market = { before: mktBefore, expected: touched.length ? bumpVer(mktBefore, level) : mktBefore };
-  for (const s of t.scopes) if (listPlugins().some(p => p.name === s) && !touched.some(x => x.p.name === s))
-    console.log(c.yel(`! scope "${s}" names a plugin this PR does not change`));
-  return { title, t, level, plugins, touched, market };
+// The last released commit on main's first-parent line: a release commit, or the commit tagged with
+// the current marketplace version (releases made before CI wrote release commits).
+function releaseAnchor() {
+  const tagged = git(["rev-list", "-n", "1", `marketplace-v${readJSON(MARKETPLACE_PATH).version}`], { allowFail: true });
+  for (const line of git(["log", "--first-parent", "--format=%H %s", "HEAD"]).split("\n").filter(Boolean)) {
+    const sha = line.slice(0, line.indexOf(" ")), subject = line.slice(line.indexOf(" ") + 1);
+    if (sha === tagged || RELEASE_SUBJECT.test(subject)) return sha;
+  }
+  return null;
 }
 
-// Drop sections this PR wrote for other versions (above the base); keep an existing section for
+function mergedPlan() {
+  if (!hasGit()) die("version needs a git repository");
+  const anchor = releaseAnchor();
+  if (!anchor) die(`no release anchor: no chore(release) commit and no tag marketplace-v${readJSON(MARKETPLACE_PATH).version} on HEAD's history (fetch tags: git fetch --tags)`);
+  const commits = git(["rev-list", "--first-parent", "--reverse", `${anchor}..HEAD`]).split("\n").filter(Boolean)
+    .map(sha => ({ sha, title: git(["log", "-1", "--format=%s", sha]) }))
+    .filter(c => !RELEASE_SUBJECT.test(c.title));
+  const byPlugin = new Map(listPlugins().map(p => [p.name, { p, level: null, titles: [] }]));
+  for (const cm of commits) {
+    const t = parseTitle(cm.title);
+    if (!t) console.log(c.yel(`! ${cm.sha.slice(0, 7)} "${cm.title}" is not a semantic title; plugin changes ship as patch`));
+    const level = maxLevel(t?.level, "patch"); // a plugin's files are what users install: any change ships
+    const changed = git(["diff", "--name-only", `${cm.sha}^`, cm.sha]).split("\n").filter(Boolean);
+    for (const x of byPlugin.values()) {
+      const rel = relative(ROOT, x.p.dir) + "/";
+      if (!changed.some(f => f.startsWith(rel) && realChange(f, `${cm.sha}^`, cm.sha))) continue;
+      x.level = maxLevel(x.level, level);
+      x.titles.push(cm.title);
+    }
+  }
+  const plugins = [...byPlugin.values()].map(x => {
+    const before = x.p.manifest.version;
+    const isNew = jsonAt(anchor, relative(ROOT, x.p.manifestPath)) === null;
+    return { ...x, before, isNew, expected: x.level && !isNew ? bumpVer(before, x.level) : before };
+  });
+  const touched = plugins.filter(x => x.level);
+  const mktBefore = readJSON(MARKETPLACE_PATH).version;
+  const mktLevel = touched.reduce((l, x) => maxLevel(l, x.level), null);
+  return { anchor, commits, plugins, touched, market: { before: mktBefore, expected: mktLevel ? bumpVer(mktBefore, mktLevel) : mktBefore } };
+}
+
+// Drop sections for versions above `before` other than `version`; keep an existing section for
 // `version` (it may carry hand-written notes) unless `replace`; otherwise write it.
 function writeChangelog(file, before, version, lines, { replace = false } = {}) {
   let exists = false;
@@ -268,50 +288,67 @@ function writeChangelog(file, before, version, lines, { replace = false } = {}) 
 
 function cmdVersion(args) {
   const flags = parseFlags(args);
-  const plan = versionPlan(flags);
-  const rows = plan.plugins.filter(x => x.files.length || x.isNew || x.p.manifest.version !== x.before);
-  if (flags.check) {
-    let ok = true;
-    const bad = (msg) => { console.error(c.red("✗ " + msg)); ok = false; };
-    for (const x of plan.plugins) {
-      if (x.p.manifest.version !== x.expected)
-        bad(`${x.p.name}: version ${x.p.manifest.version}, expected ${x.expected}` + (x.files.length ? ` (${x.files.length} file(s) changed, ${x.level})` : " (unchanged in this PR)"));
-      for (const py of pyprojectsIn(x.p.dir)) {
-        const v = (readFileSync(py, "utf8").match(PY_VERSION) || [])[1];
-        if (v !== x.expected) bad(`${relative(ROOT, py)}: version ${v}, expected ${x.expected}`);
-      }
-      if (x.files.length && !x.isNew && !readFileSync(join(x.p.dir, "CHANGELOG.md"), "utf8").includes(`## [${x.expected}]`))
-        bad(`${x.p.name}: CHANGELOG.md has no [${x.expected}] section`);
-    }
-    const mkt = readJSON(MARKETPLACE_PATH);
-    if (mkt.version !== plan.market.expected) bad(`marketplace.json: version ${mkt.version}, expected ${plan.market.expected}`);
-    for (const x of plan.plugins) {
-      const e = (mkt.plugins || []).find(e => e.name === x.p.name);
-      if (!e || e.version !== x.p.manifest.version) bad(`marketplace.json entry for ${x.p.name} is out of sync with plugin.json`);
-    }
-    if (!ok) { console.error(`  fix: ./bin/mkt version --title "${plan.title}" && commit the result`); process.exit(1); }
-    console.log(c.grn(`✓ versions match "${plan.title}"`) + c.dim(` (${plan.touched.length} plugin(s) changed)`));
+  if (flags["check-unbumped"]) return checkUnbumped(flags);
+  if (!flags.merged) die("PRs no longer set versions: CI runs `mkt version --merged` on main after each merge.\n  preview it with: ./bin/mkt version --merged --dry-run");
+  const plan = mergedPlan();
+  if (!plan.touched.length) {
+    console.log(c.dim(`nothing to release: ${plan.commits.length} commit(s) since ${plan.anchor.slice(0, 7)} change no plugin`));
     return;
   }
-  for (const x of plan.plugins) {
-    if (x.isNew || x.p.manifest.version === x.expected && !x.files.length) continue;
+  for (const x of plan.touched)
+    console.log(`  ${x.p.name.padEnd(26)} ${x.before} → ${c.grn(x.expected)}${x.isNew ? c.dim(" (new)") : c.dim(` (${x.level})`)}`);
+  console.log(`  ${"marketplace".padEnd(26)} ${plan.market.before} → ${c.grn(plan.market.expected)}`);
+  if (flags["dry-run"]) { console.log(c.dim("  (dry run: nothing written)")); return; }
+  for (const x of plan.touched) {
+    if (x.isNew) continue;
     x.p.manifest.version = x.expected;
     writeJSON(x.p.manifestPath, x.p.manifest);
     for (const py of pyprojectsIn(x.p.dir)) setPyprojectVersion(py, x.expected);
-    const log = join(x.p.dir, "CHANGELOG.md");
-    if (x.files.length) writeChangelog(log, x.before, x.expected, [`- ${plan.title}`]);
-    else writeChangelog(log, x.before, x.before, []); // reverted: drop this PR's section only
+    writeChangelog(join(x.p.dir, "CHANGELOG.md"), x.before, x.expected, x.titles.map(t => `- ${t}`));
   }
   const mkt = readJSON(MARKETPLACE_PATH);
   mkt.version = plan.market.expected;
   writeJSON(MARKETPLACE_PATH, mkt);
   syncMarketplace({ quiet: true });
-  if (plan.touched.length)
-    writeChangelog(ROOT_CHANGELOG, plan.market.before, plan.market.expected,
-      plan.touched.map(x => `- **${x.p.name}** ${x.expected}${x.isNew ? " (new)" : ` (${x.level})`}`), { replace: true });
-  for (const x of rows) console.log(`  ${x.p.name.padEnd(26)} ${x.before ?? "new"} → ${c.grn(x.expected)}`);
-  console.log(`  ${"marketplace".padEnd(26)} ${plan.market.before} → ${c.grn(plan.market.expected)}`);
-  console.log(c.dim("  commit these files with the PR; CI runs mkt version --check"));
+  writeChangelog(ROOT_CHANGELOG, plan.market.before, plan.market.expected,
+    plan.touched.map(x => `- **${x.p.name}** ${x.expected}${x.isNew ? " (new)" : ` (${x.level})`}`), { replace: true });
+}
+
+// PR guard: versions and CHANGELOG release sections are CI's to write. A PR that sets them would be
+// bumped a second time after merge. New plugins pick their own starting version.
+function checkUnbumped(flags) {
+  if (!hasGit()) die("version needs a git repository");
+  const base = typeof flags.base === "string" ? flags.base : "origin/main";
+  const mb = git(["merge-base", base, "HEAD"], { allowFail: true });
+  if (!mb) die(`no merge base with ${base} (fetch it first: git fetch origin main)`);
+  const bad = [];
+  const headings = s => new Set((s || "").match(/^## \[[^\]]+\]/gm) || []);
+  const newSections = rel => {
+    const was = headings(showAt(mb, rel));
+    const now = existsSync(join(ROOT, rel)) ? headings(readFileSync(join(ROOT, rel), "utf8")) : new Set();
+    return [...now].filter(h => !was.has(h));
+  };
+  for (const p of listPlugins()) {
+    const before = jsonAt(mb, relative(ROOT, p.manifestPath))?.version;
+    if (before === undefined) continue; // new plugin
+    if (p.manifest.version !== before) bad.push(`${p.name}: plugin.json version ${before} → ${p.manifest.version}`);
+    for (const py of pyprojectsIn(p.dir)) {
+      const was = (showAt(mb, relative(ROOT, py)).match(PY_VERSION) || [])[1];
+      const now = (readFileSync(py, "utf8").match(PY_VERSION) || [])[1];
+      if (was !== undefined && was !== now) bad.push(`${relative(ROOT, py)}: version ${was} → ${now}`);
+    }
+    for (const h of newSections(relative(ROOT, join(p.dir, "CHANGELOG.md")))) bad.push(`${p.name}: CHANGELOG.md adds "${h}"`);
+  }
+  const mktBefore = jsonAt(mb, relative(ROOT, MARKETPLACE_PATH))?.version;
+  const mktNow = readJSON(MARKETPLACE_PATH).version;
+  if (mktBefore !== undefined && mktBefore !== mktNow) bad.push(`marketplace.json: version ${mktBefore} → ${mktNow}`);
+  for (const h of newSections("CHANGELOG.md")) bad.push(`CHANGELOG.md adds "${h}"`);
+  if (bad.length) {
+    for (const b of bad) console.error(c.red("✗ " + b));
+    console.error("  versions and CHANGELOG release sections are written by CI after merge; revert these edits");
+    process.exit(1);
+  }
+  console.log(c.grn("✓ no manual version bumps") + c.dim(" (CI bumps after merge)"));
 }
 
 // ---------- tags (after merge, on main) ----------
@@ -488,7 +525,8 @@ const HELP = `mkt — dorbar-skills marketplace toolkit
   mkt sync                                                     regenerate marketplace.json from manifests
   mkt status                                                   show versions and whether each is tagged
   mkt lint-title [<title>]                                     check a PR title: <type>(<scope>)!: <summary>
-  mkt version [--title "..."] [--base <ref>] [--check]         versions from the PR title + changed files (--check: CI verify)
+  mkt version --merged [--dry-run]                             bump plugins changed since the last release, from commit titles (CI, on main)
+  mkt version --check-unbumped [--base <ref>]                  PR check: fail if the PR bumped a version or wrote a CHANGELOG section
   mkt tag [--push]                                             tag every untagged current version (CI, on main)
   mkt validate                                                 validate manifests + claude plugin validate
   mkt install-hooks                                            install commit-msg conventional-commit lint

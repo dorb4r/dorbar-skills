@@ -63,7 +63,8 @@ description: >-                  # REQUIRED — include "Use when …" trigger t
 ## Release workflow
 
 ```sh
-./bin/mkt version --title "fix(pdf-tools): handle empty pages"   # versions from the PR title
-git commit -am "chore(pdf-tools): version" && git push           # CI runs mkt version --check
-# after merge, the release workflow tags <plugin>-v<version>; ./bin/mkt status shows any untagged
+gh pr create --title "fix(pdf-tools): handle empty pages"   # the title sets the bump; don't touch versions
+# after the squash merge, the release workflow bumps pdf-tools (patch), writes its CHANGELOG and
+# marketplace.json, pushes chore(release): ... and tags pdf-tools-v<version>
+./bin/mkt version --merged --dry-run                        # on main: preview what the next release will do
 ```

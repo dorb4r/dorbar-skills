@@ -1,6 +1,15 @@
-# After a merge to main, tag every version that has no tag yet: <plugin>-v<version> and
-# marketplace-v<version>. The PR already set the versions (mkt version, checked by plugin-versions),
-# so nothing is committed here and the default token is enough: tags are not branch-protected.
+# After a merge to main: bump every plugin changed since the last release (level from each squash
+# commit's title = the PR title), update the CHANGELOGs and marketplace.json, commit that as
+# `chore(release): ... [skip ci]`, push it to main, and tag <plugin>-v<version> / marketplace-v<version>.
+#
+# Pushing to main needs a token that may bypass the protect-main ruleset (PR + review + checks):
+# GITHUB_TOKEN cannot. Set the repo secret RELEASE_TOKEN to a fine-grained PAT of a repo admin
+# (Contents: read and write on this repo); the admin role is the ruleset's bypass actor.
+# Without the secret, merges that change no plugin still pass; a release fails with a clear error.
+#
+# Loops: a push made with a PAT starts workflows again, so the release commit is skipped three ways:
+# [skip ci] in its message, the job's `if:` below, and `mkt version --merged`, which measures from
+# the last chore(release) commit (so a rerun finds nothing to release).
 name: release
 
 on:
@@ -15,15 +24,55 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  tag:
+  release:
+    if: >-
+      !startsWith(github.event.head_commit.message, 'chore(release)') &&
+      !contains(github.event.head_commit.message, '[skip ci]')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    env:
+      HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0          # existing tags
+          ref: main               # the tip, not github.sha: a queued run picks up merges that raced it
+          fetch-depth: 0          # history back to the last release + existing tags
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: tag new versions
+      - name: bump, commit and push the release
+        id: release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            node tools/mkt.mjs version --merged
+            node tools/mkt.mjs validate
+            if git diff --quiet; then
+              echo "nothing to release (no plugin changed since the last release)"
+              echo "released=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            git status --short
+            if [ "$HAS_RELEASE_TOKEN" != "true" ]; then
+              echo "::error::main is protected by the protect-main ruleset and GITHUB_TOKEN cannot push to it. Add a repo secret RELEASE_TOKEN (fine-grained PAT of a repo admin, Contents: read and write), then re-run this job."
+              exit 1
+            fi
+            version=$(node -p 'require("./.claude-plugin/marketplace.json").version')
+            git add -A -- plugins .claude-plugin CHANGELOG.md
+            git commit -q -m "chore(release): marketplace v${version} [skip ci]"
+            if git push origin HEAD:main; then
+              echo "released=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # main moved under us: start over from the new tip, so the merge that raced us is in
+            # this release (a rebased release commit would sit above it and hide it from the next run)
+            echo "push rejected; redoing the release from the new tip ($attempt/3)"
+            git fetch -q origin main
+            git reset -q --hard origin/main
+          done
+          echo "::error::could not push the release commit to main"
+          exit 1
+      - name: tag new versions   # every run: tags only what is untagged, so a re-run heals a failed tag push
         run: node tools/mkt.mjs tag --push
