@@ -23,7 +23,7 @@ Method: Interpretable Context Methodology (Van Clief & McDermott, arXiv:2603.160
 ## When to use / when not
 - Use for: onboarding a codebase for agent work; a CLAUDE.md that has become a dump (→ **Restructure**, below); a repeated multi-stage workflow (plan → build → review → ship); keeping sub-agent context scoped.
 - Climb the ladder only as far as the work needs: **chat → a skill → folders + one agent**. If the job fits one saved prompt, ship a skill instead. A workspace for something done twice is scaffolding, not architecture.
-- ICM is for sequential, checked, repeatable work. Real-time multi-agent collaboration, high-concurrency serving and automated mid-pipeline branching need orchestration code.
+- ICM is for sequential, checked, repeatable work. Real-time multi-agent collaboration, high-concurrency serving and automated mid-pipeline branching need orchestration code. One agent serving many users, each with private per-user state, is a brain service: write the brain here, then use **brain-service** (its own plugin) for the bundle, the database and the runtime.
 - For a code map that answers "what would a change hit", use the sibling **system-map** skill; for periodic cleanup use **context-hygiene**; for pausing/resuming a task use **session-handoff**; for deciding *which* job to automate first, **workflow-audit** (agent-workflows plugin; it runs first, and this skill lays the job out after).
 
 ## The five layers

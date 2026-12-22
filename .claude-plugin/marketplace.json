@@ -40,6 +40,31 @@
       "license": "MIT"
     },
     {
+      "name": "brain-service",
+      "source": "./plugins/brain-service",
+      "description": "Deploy an ICM brain as a multi-user agent service: Layers 0-3 in git shipped as a versioned bundle, per-user Layer 4 state as belief rows in a database (row-level security, per-user encryption, validated tool write-back), and a provider adapter so the AI vendor can change. Worked example: a private-teacher bot.",
+      "version": "0.1.0",
+      "author": {
+        "name": "Dor Bar",
+        "email": "dor.b4r@gmail.com"
+      },
+      "keywords": [
+        "ICM",
+        "agent-service",
+        "brain",
+        "per-user-memory",
+        "layer-4",
+        "database",
+        "row-level-security",
+        "privacy",
+        "multi-tenant",
+        "provider-agnostic",
+        "tutor-bot",
+        "threat-model"
+      ],
+      "license": "MIT"
+    },
+    {
       "name": "knowledge-from-sources",
       "source": "./plugins/knowledge-from-sources",
       "description": "Turn transcripts, courses, interviews and research into a linked, quote-checked knowledge bundle.",
